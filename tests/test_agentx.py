@@ -779,3 +779,26 @@ async def test_exact_tokenizer_pads_prompt_to_recorded_tokens(tmp_path):
     # published corpus is block-aligned (in = blocks * 64), so the
     # byte-exact prefix property holds on real data (see the chars-mode test
     # above and the block-aligned counts here).
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cpt", [4.0, 4.5, 3.7])
+async def test_fractional_chars_per_token_keeps_prefix_and_size(tmp_path, cpt):
+    # Regression: block_size * int(cpt) rendered short blocks and padded each
+    # prompt with request-unique filler, so with a fractional cpt turn i+1 did
+    # not start with turn i (prefix reuse lost on every turn).
+    path = _corpus(tmp_path, [_chain_trace("t1", 4)])
+    wl = AgentXWorkload(path=path, concurrency=1, seed=0, warmup_requests=0,
+                        start_min_ratio=0.0, start_max_ratio=0.0,
+                        chars_per_token=cpt)
+    prev = None
+    for i in range(4):
+        it = await wl.next_item()
+        wl.note_complete(it["meta"], True)
+        if i == 0:
+            wl.prepare_profile_phase()
+        c = it["messages"][0]["content"]
+        assert len(c) == int(64 * (i + 1) * cpt)
+        if prev is not None:
+            assert c.startswith(prev)
+        prev = c

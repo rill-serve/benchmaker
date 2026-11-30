@@ -96,7 +96,10 @@ def _synth_text(scope: str, key: Any, n_chars: int) -> str:
     rng = random.Random(_stable_seed(scope, key))
     words = []
     n = 0
-    while n < n_chars:
+    # Generate past n_chars (<=, not <): if the words ended exactly at n_chars the
+    # join would be one char short and get an "x" pad, so a shorter render of a
+    # block would not be a prefix of its full render.
+    while n <= n_chars:
         w = _WORDS[rng.randrange(len(_WORDS))]
         words.append(w)
         n += len(w) + 1
@@ -697,7 +700,10 @@ class AgentXWorkload(Workload):
         for i, hid in enumerate(req.hash_ids):
             if filled >= content_budget:
                 break
-            take = min(block_size * int(cpt), content_budget - filled)
+            # int(block_size * cpt), not block_size * int(cpt): with a fractional
+            # cpt (e.g. 4.5) the latter renders short blocks, and the gap is filled
+            # with request-unique filler that breaks prefix reuse on every turn.
+            take = min(int(block_size * cpt), content_budget - filled)
             parts.append(_synth_text(trace.trace_id, hid, take))
             filled += take
         if filled < content_budget:
